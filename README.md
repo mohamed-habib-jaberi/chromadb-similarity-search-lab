@@ -67,7 +67,15 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-Ouvrir l’adresse affichée dans le terminal, généralement [http://127.0.0.1:7860](http://127.0.0.1:7860). Arrêter le serveur avec **Ctrl+C**.
+Après `python app.py`, attendre le message `Running on local URL` dans le terminal. Pour la session présentée dans les captures, l’adresse est [http://127.0.0.1:7861](http://127.0.0.1:7861).
+
+```text
+* Running on local URL: http://127.0.0.1:7861
+```
+
+Ouvrir cette URL dans le navigateur, puis sélectionner **Employees** ou **Books**. Gradio essaie normalement le port 7860 et peut choisir 7861 ou un autre port si celui-ci est occupé : utiliser toujours l’adresse réellement affichée dans le terminal. Cette URL fonctionne sur la machine où le serveur est lancé ; le dépôt GitHub contient le code mais ne lance pas l’application.
+
+Laisser le terminal ouvert pendant l’utilisation. Arrêter le serveur avec **Ctrl+C**.
 
 1. Choisir l’onglet **Employees** ou **Books**.
 2. Sélectionner le mode : **Semantic search**, **Metadata filters** ou **Combined search**.
@@ -348,6 +356,37 @@ La deuxième capture montre **8 employés Engineering**, **6 employés avec au m
 ![Output employés : filtres sur les métadonnées et recherche combinée](docs/images/employee-output-filters-combined.png)
 
 Les messages `Failed to send telemetry event ...` sont visibles, mais n’empêchent pas cette exécution de produire les résultats affichés. Les distances mesurent la proximité des embeddings : les conditions numériques et géographiques sont exactes, tandis que la compétence Python est évaluée par similarité sémantique.
+
+## Captures — Interface Gradio
+
+Captures fournies par l’utilisateur le 7 décembre 2026, après l’intégration de Gradio. Pour ouvrir cette interface depuis le dossier du projet et l’environnement Python activé :
+
+```bash
+python -m pip install -r requirements.txt
+python app.py
+```
+
+Ouvrir l’URL affichée dans le terminal : [http://127.0.0.1:7861](http://127.0.0.1:7861) dans la session illustrée. Les deux onglets utilisent la même URL.
+
+### Onglet Employees : configuration d’une recherche
+
+La capture présente la requête `Python developer with web development experience`, le mode **Combined search**, un maximum de **2 résultats** et un minimum de **5 ans d’expérience**. Aucun département ni ville spécifique n’est imposé (`All`). Le tableau et le statut sont encore vides dans cette capture ; cliquer sur **Search employees** pour lancer la recherche avec ces paramètres.
+
+![Interface Gradio : recherche sur les employés](docs/images/gradio-employees-interface.png)
+
+### Onglet Books : résultats d’une recherche
+
+La requête `magical fantasy adventure with friendship and courage` retourne **3 résultats** :
+
+| Livre | Distance cosinus |
+| --- | --- |
+| Harry Potter and the Philosopher’s Stone | 0.5385 |
+| The Lord of the Rings | 0.6017 |
+| The Hunger Games | 0.6631 |
+
+Le mode **Combined search** est sélectionné, avec le genre `All` et une note minimale de `0` : ces filtres acceptent tous les livres du jeu de données. Les résultats sont donc classés selon leur proximité sémantique avec la requête. Une distance plus petite indique une plus grande similarité.
+
+![Interface Gradio : résultats de recommandations de livres](docs/images/gradio-books-results.png)
 
 ## Code source complet
 
