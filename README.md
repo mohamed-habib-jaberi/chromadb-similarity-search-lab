@@ -10,6 +10,7 @@ Projet pédagogique adapté du lab IBM Skills Network « Similarity Search on Em
 
 ```text
 .
+├── app.py                      # Interface Gradio locale
 ├── similarity_employeedata.py   # Lancement du lab employés
 ├── books_advanced_search.py     # Lancement des Practice Exercises
 ├── requirements.txt
@@ -20,6 +21,7 @@ Projet pédagogique adapté du lab IBM Skills Network « Similarity Search on Em
 │   └── books.json               # 8 livres du document
 └── lab_search/
     ├── __init__.py
+    ├── interactive.py          # Recherche interactive et collections en cache
     ├── config.py               # Modèle, client Chroma et distance cosinus
     ├── data_loader.py          # Lecture des fichiers JSON
     ├── documents.py            # Construction des textes et métadonnées
@@ -53,6 +55,40 @@ python3.11 books_advanced_search.py
 ```
 
 Utiliser le même interpréteur pour installer les dépendances et lancer les scripts. Dans le terminal Skills Network décrit par le document, `python3` pointe vers Python 3.10 et ne voit pas les paquets installés pour Python 3.11.
+
+## Interface Gradio
+
+L’interface interactive est un ajout au lab : elle réutilise les données, les descriptions et la configuration Chroma existantes.
+
+Dans votre environnement activé :
+
+```bash
+python -m pip install -r requirements.txt
+python app.py
+```
+
+Ouvrir l’adresse affichée dans le terminal, généralement [http://127.0.0.1:7860](http://127.0.0.1:7860). Arrêter le serveur avec **Ctrl+C**.
+
+1. Choisir l’onglet **Employees** ou **Books**.
+2. Sélectionner le mode : **Semantic search**, **Metadata filters** ou **Combined search**.
+3. Saisir une requête pour les modes sémantique et combiné.
+4. Choisir les filtres : département, ville et expérience pour les employés ; genre et note pour les livres.
+5. Cliquer sur **Search employees** ou **Search books**. Les exemples remplissent les champs ; cliquer ensuite sur Search.
+6. Lire le tableau : la distance cosinus est plus petite pour les résultats proches. En mode filtres, la distance est vide car il n’y a pas de classement sémantique.
+
+Le mode sémantique ignore les filtres. Le mode filtres ignore la requête et affiche toutes les correspondances. Le nombre Top results s’applique aux modes sémantique et combiné. Le mode combiné applique les filtres exacts et classe les documents admissibles par proximité sémantique.
+
+Les collections sont préparées lors de la première recherche puis réutilisées pendant la session. Le premier chargement du modèle peut prendre un moment. Si vous modifiez les JSON, redémarrez l’application pour recharger les données.
+
+```mermaid
+flowchart LR
+    A[Champs Gradio] --> B[interactive.py : mode et filtres]
+    B --> C[Collection employés ou livres]
+    C --> D[query pour similarité ou get pour filtres]
+    D --> E[Tableau de résultats]
+```
+
+Sources : [app.py](app.py) pour l’interface et [lab_search/interactive.py](lab_search/interactive.py) pour la recherche. Gradio est fixé à la version 6.10.0 et Hugging Face Hub à une version inférieure à 1.0 pour conserver la compatibilité avec les dépendances de ce lab.
 
 ## Parcours des données
 
@@ -289,7 +325,7 @@ Les deux scripts utilisent `chromadb.Client()` : leurs collections sont en mémo
 
 Vérifications effectuées : syntaxe de tous les fichiers Python, chargement des deux jeux de données, nombre et unicité des IDs, construction des documents et conservation des valeurs numériques dans les métadonnées.
 
-Les captures fournies par l’utilisateur le 7 décembre 2026 montrent une exécution du script employés sous Python 3.14.7 : la collection contient 15 documents et les recherches sémantiques, les filtres et la recherche combinée produisent des résultats. Cette exécution n’a pas été relancée par l’assistant. Le script livres reste à vérifier en exécution.
+Les captures fournies par l’utilisateur le 7 décembre 2026 montrent une exécution du script employés sous Python 3.14.7 : la collection contient 15 documents et les recherches sémantiques, les filtres et la recherche combinée produisent des résultats. Cette exécution n’a pas été relancée par l’assistant. Les recherches interactives employés et livres ont ensuite été exécutées par l’assistant : filtres employés (6 résultats Engineering avec 10 ans ou plus), recherche sémantique (3 résultats), recherche combinée Dystopian avec note minimale de 4.0 (2 résultats), absence de correspondances et rejet d’une requête vide. La vérification des dépendances (`pip check`) passe. Les deux onglets Gradio ont été testés dans le navigateur : trois résultats employés et trois recommandations de livres sont affichés. Le script de lancement livres complet n’a pas été relancé séparément.
 
 ## Output — Exécution du lab employés
 
@@ -613,7 +649,166 @@ Source : [requirements.txt](requirements.txt).
 chromadb==1.0.12
 sentence-transformers==4.1.0
 torch
+
+gradio==6.10.0
+huggingface-hub>=0.34,<1.0
 ```
 
 </details>
 
+
+<details>
+<summary>app.py</summary>
+
+Source : [app.py](app.py).
+
+```python
+"""Launch the local Gradio interface for employee and book searches."""
+print("Loading Gradio interface...", flush=True)
+import gradio as gr
+
+from lab_search.data_loader import load_records
+from lab_search.interactive import search_books, search_employees
+
+MODES = ["Semantic search", "Metadata filters", "Combined search"]
+
+
+def employee_search(*args):
+    try:
+        return search_employees(*args)
+    except Exception as error:
+        raise gr.Error(str(error)) from error
+
+
+def book_search(*args):
+    try:
+        return search_books(*args)
+    except Exception as error:
+        raise gr.Error(str(error)) from error
+
+
+def build_app():
+    employees = load_records("employees.json")
+    books = load_records("books.json")
+    with gr.Blocks(title="ChromaDB Similarity Search Lab") as demo:
+        gr.Markdown("# ChromaDB Similarity Search Lab\nExplore 15 employee profiles and 8 books.")
+        gr.Markdown("Choose semantic search, exact metadata filters, or combine both. "
+                    "Semantic search ignores the filter controls; metadata mode ignores the query. "
+                    "The first search loads the embedding model and may take a moment.")
+        with gr.Tab("Employees"):
+            query = gr.Textbox(label="Search query", value="Python developer with web development experience")
+            with gr.Row():
+                mode = gr.Dropdown(MODES, value="Combined search", label="Search mode")
+                limit = gr.Slider(1, 15, value=3, step=1, label="Top results (semantic / combined)")
+            with gr.Row():
+                department = gr.Dropdown(["All"] + sorted({r["department"] for r in employees}), value="All", label="Department")
+                location = gr.Dropdown(["All"] + sorted({r["location"] for r in employees}), value="All", label="Location")
+                experience = gr.Slider(0, 20, value=0, step=1, label="Minimum experience (years)")
+            button = gr.Button("Search employees", variant="primary")
+            status = gr.Textbox(label="Search status", interactive=False)
+            output = gr.Dataframe(headers=["ID", "Name", "Role", "Department", "Experience", "Location", "Distance", "Description"], interactive=False, label="Results")
+            inputs = [query, mode, limit, department, location, experience]
+            button.click(employee_search, inputs, [output, status], api_name="search_employees", concurrency_limit=1, concurrency_id="chroma_search")
+            gr.Examples([
+                ["Python developer with web development experience", "Semantic search", 3, "All", "All", 0],
+                ["team leader manager with experience", "Combined search", 3, "Engineering", "All", 8],
+                ["", "Metadata filters", 3, "Engineering", "All", 10],
+            ], inputs, label="Employee examples")
+        with gr.Tab("Books"):
+            query = gr.Textbox(label="Search query", value="magical fantasy adventure with friendship and courage")
+            with gr.Row():
+                mode = gr.Dropdown(MODES, value="Combined search", label="Search mode")
+                limit = gr.Slider(1, 8, value=3, step=1, label="Top results (semantic / combined)")
+                genre = gr.Dropdown(["All"] + sorted({r["genre"] for r in books}), value="All", label="Genre")
+                rating = gr.Slider(0, 5, value=0, step=0.1, label="Minimum rating")
+            button = gr.Button("Search books", variant="primary")
+            status = gr.Textbox(label="Search status", interactive=False)
+            output = gr.Dataframe(headers=["ID", "Title", "Author", "Genre", "Year", "Rating", "Distance", "Description"], interactive=False, label="Results")
+            inputs = [query, mode, limit, genre, rating]
+            button.click(book_search, inputs, [output, status], api_name="search_books", concurrency_limit=1, concurrency_id="chroma_search")
+            gr.Examples([
+                ["magical fantasy adventure with friendship and courage", "Semantic search", 3, "All", 0],
+                ["dystopian society control oppression future", "Combined search", 3, "Dystopian", 4],
+                ["", "Metadata filters", 3, "Fantasy", 4.3],
+            ], inputs, label="Book examples")
+    return demo
+
+
+if __name__ == "__main__":
+    build_app().queue().launch(server_name="127.0.0.1", share=False)
+```
+
+</details>
+
+<details>
+<summary>lab_search/interactive.py</summary>
+
+Source : [lab_search/interactive.py](lab_search/interactive.py).
+
+```python
+"""Reusable search operations for the interactive interface."""
+from functools import lru_cache
+
+from lab_search.config import create_collection
+from lab_search.data_loader import load_records
+from lab_search.documents import prepare_books, prepare_employees
+
+
+@lru_cache(maxsize=2)
+def get_collection(dataset):
+    records = load_records(f"{dataset}.json")
+    prepare = prepare_employees if dataset == "employees" else prepare_books
+    collection = create_collection(f"{dataset}_interactive", f"Interactive {dataset} search")
+    ids, documents, metadatas = prepare(records)
+    collection.add(ids=ids, documents=documents, metadatas=metadatas)
+    return collection
+
+
+def search(dataset, query, mode, limit, conditions):
+    collection = get_collection(dataset)
+    where = None
+    if mode != "Semantic search" and conditions:
+        where = conditions[0] if len(conditions) == 1 else {"$and": conditions}
+    candidates = collection.get(**({"where": where} if where else {}))
+    if not candidates["ids"]:
+        return [], "No records match these filters."
+    if mode == "Metadata filters":
+        records = zip(candidates["ids"], candidates["documents"], candidates["metadatas"])
+        matches = [(doc_id, document, metadata, None) for doc_id, document, metadata in records]
+        return matches, f"{len(matches)} records match the filters. No similarity ranking."
+    if not query.strip():
+        raise ValueError("Enter a query for semantic search.")
+    results = collection.query(
+        query_texts=[query.strip()], n_results=min(int(limit), len(candidates["ids"])),
+        **({"where": where} if where else {}),
+    )
+    matches = list(zip(results["ids"][0], results["documents"][0],
+                       results["metadatas"][0], results["distances"][0]))
+    return matches, f"{len(matches)} results. Lower cosine distance means greater similarity."
+
+
+def search_employees(query, mode, limit, department, location, experience):
+    conditions = [{"experience": {"$gte": int(experience)}}]
+    if department != "All":
+        conditions.append({"department": department})
+    if location != "All":
+        conditions.append({"location": location})
+    matches, status = search("employees", query, mode, limit, conditions)
+    rows = [[doc_id, m["name"], m["role"], m["department"], m["experience"],
+             m["location"], round(distance, 4) if distance is not None else None, document]
+            for doc_id, document, m, distance in matches]
+    return rows, status
+
+
+def search_books(query, mode, limit, genre, rating):
+    conditions = [{"rating": {"$gte": float(rating)}}]
+    if genre != "All":
+        conditions.append({"genre": genre})
+    matches, status = search("books", query, mode, limit, conditions)
+    rows = [[doc_id, m["title"], m["author"], m["genre"], m["year"], m["rating"],
+             round(distance, 4) if distance is not None else None, document]
+            for doc_id, document, m, distance in matches]
+    return rows, status
+```
+
+</details>
